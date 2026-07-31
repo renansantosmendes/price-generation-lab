@@ -1,8 +1,12 @@
 """Price reconstruction and stylized-fact evaluation for synthetic returns."""
 
+import logging
+
 import numpy as np
 from scipy import stats
 from statsmodels.stats.diagnostic import acorr_ljungbox
+
+logger = logging.getLogger(__name__)
 
 
 def reconstruct_prices(log_returns: np.ndarray, initial_price: float) -> np.ndarray:
@@ -29,12 +33,13 @@ def evaluate_distribution(returns: np.ndarray, name: str = "") -> dict:
         Dictionary with mean, std, skewness, excess kurtosis, and
         Jarque-Bera / Shapiro / KS normality test p-values.
     """
+    logger.info("evaluate_distribution(%s): computing stats over %d observations", name, len(returns))
     r = np.asarray(returns).flatten()
     mean, std = float(np.mean(r)), float(np.std(r))
     skewness = float(stats.skew(r))
     excess_kurtosis = float(stats.kurtosis(r))  # Fisher: 0 = Gaussian
     jb_stat, jb_p = stats.jarque_bera(r)
-    ks_stat, ks_p = stats.kstest(r, "norm", args=(mean, std))
+    ks_stat, ks_p = stats.kstest((r - mean) / std, "norm")
     sw_p = stats.shapiro(r)[1] if len(r) < 5000 else np.nan
     return {
         "series": name,
@@ -61,6 +66,7 @@ def test_temporal_dynamics(returns: np.ndarray, lags: int = 10) -> dict:
     Returns:
         Dictionary with p-values and boolean interpretations.
     """
+    logger.info("test_temporal_dynamics(): running Ljung-Box tests (lags=%d) over %d observations", lags, len(returns))
     r = np.asarray(returns).flatten()
     lb_levels = acorr_ljungbox(r, lags=[lags], return_df=True)
     lb_squared = acorr_ljungbox(r ** 2, lags=[lags], return_df=True)

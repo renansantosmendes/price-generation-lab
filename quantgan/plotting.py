@@ -1,5 +1,6 @@
 """Plots for synthetic price paths and distribution diagnostics."""
 
+import logging
 import math
 from typing import Optional
 
@@ -9,6 +10,7 @@ from scipy import stats
 import matplotlib.pyplot as plt
 
 plt.rcParams["figure.figsize"] = (12, 5)
+logger = logging.getLogger(__name__)
 
 
 def plot_grid_original_plus_each_synthetic(
@@ -29,6 +31,10 @@ def plot_grid_original_plus_each_synthetic(
         save_prefix: If given, also saves each panel individually as
             '{save_prefix}_{i:02d}.png'.
     """
+    logger.info(
+        "plot_grid_original_plus_each_synthetic(): building grid for %d synthetic paths",
+        synthetic_prices.shape[0],
+    )
     n_series = synthetic_prices.shape[0]
     n_rows = math.ceil(n_series / n_cols)
     fig, axes = plt.subplots(n_rows, n_cols, figsize=(5 * n_cols, 3.5 * n_rows), squeeze=False)
@@ -63,11 +69,14 @@ def plot_grid_original_plus_each_synthetic(
         axes[j // n_cols][j % n_cols].axis("off")
 
     plt.tight_layout()
+    logger.info("plot_grid_original_plus_each_synthetic(): calling plt.show() (blocks if a GUI backend is active)")
     plt.show()
+    logger.info("plot_grid_original_plus_each_synthetic(): done")
 
 
 def plot_distribution_diagnostics(real_returns: np.ndarray, synthetic_returns: np.ndarray) -> None:
     """Plot histogram overlay and QQ-plots comparing real vs. synthetic returns."""
+    logger.info("plot_distribution_diagnostics(): building histogram + QQ-plots")
     sim_flat = np.asarray(synthetic_returns).flatten()
     fig, axes = plt.subplots(1, 3, figsize=(16, 4.5))
 
@@ -83,4 +92,6 @@ def plot_distribution_diagnostics(real_returns: np.ndarray, synthetic_returns: n
     axes[2].set_title("QQ-plot: Synthetic vs Normal")
 
     plt.tight_layout()
+    logger.info("plot_distribution_diagnostics(): calling plt.show() (blocks if a GUI backend is active)")
     plt.show()
+    logger.info("plot_distribution_diagnostics(): done")

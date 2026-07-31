@@ -5,6 +5,6 @@ pandas
 scipy
 statsmodels
 matplotlib
-torch
+torch==2.5.1+cu121
 yfinance
 arch

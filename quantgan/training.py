@@ -1,5 +1,7 @@
 """WGAN-GP training loop and configuration for the QuantGAN."""
 
+import logging
+import time
 from dataclasses import dataclass
 from typing import Optional
 
@@ -14,6 +16,7 @@ from .gaussianize import LambertWGaussianizer
 from .models import Discriminator, Generator
 
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+logger = logging.getLogger(__name__)
 
 
 def gradient_penalty(
@@ -111,6 +114,8 @@ class QuantGAN:
         self.opt_d = torch.optim.Adam(self.discriminator.parameters(), lr=self.config.lr, betas=(0.5, 0.9))
         self.history: dict[str, list[float]] = {"d_loss": [], "g_loss": []}
 
+        logger.info("QuantGAN initialized on device=%s | config=%s", self.device, self.config)
+
     def fit(self, log_returns: pd.Series, verbose_every: int = 20) -> "QuantGAN":
         """Fit the Gaussianizer and train the GAN on a real log-return series.
 
@@ -122,16 +127,31 @@ class QuantGAN:
             self, with trained `generator` / `discriminator` weights.
         """
         cfg = self.config
+        logger.info("fit(): starting Gaussianizer fit on %d log-returns", len(log_returns))
         raw = log_returns.values.astype(np.float64)
         self.gaussianizer.fit(raw)
+        logger.info(
+            "fit(): Gaussianizer fitted (mu=%.6f, sigma=%.6f, delta=%.4f)",
+            self.gaussianizer.mu, self.gaussianizer.sigma, self.gaussianizer.delta,
+        )
         gaussianized = self.gaussianizer.transform(raw)
 
         dataset = ReturnWindowDataset(gaussianized, seq_len=cfg.seq_len)
         loader = DataLoader(dataset, batch_size=cfg.batch_size, shuffle=True, drop_last=True)
+        n_batches = len(loader)
+        logger.info(
+            "fit(): dataset has %d windows -> %d batches/epoch (batch_size=%d, n_critic=%d) | training on %s for %d epochs",
+            len(dataset), n_batches, cfg.batch_size, cfg.n_critic, self.device, cfg.n_epochs,
+        )
+        if n_batches == 0:
+            raise ValueError("DataLoader produced 0 batches; batch_size may be larger than the dataset.")
 
+        train_start = time.perf_counter()
         for epoch in range(cfg.n_epochs):
+            epoch_start = time.perf_counter()
             d_losses, g_losses = [], []
-            for real_batch in loader:
+            for batch_idx, real_batch in enumerate(loader):
+                logger.debug("epoch %d batch %d/%d", epoch + 1, batch_idx + 1, n_batches)
                 real_batch = real_batch.to(self.device)
                 batch_size = real_batch.size(0)
 
@@ -163,13 +183,16 @@ class QuantGAN:
 
             self.history["d_loss"].append(float(np.mean(d_losses)))
             self.history["g_loss"].append(float(np.mean(g_losses)))
+            epoch_secs = time.perf_counter() - epoch_start
 
             if verbose_every and (epoch + 1) % verbose_every == 0:
-                print(
-                    f"[epoch {epoch+1:4d}/{cfg.n_epochs}] "
-                    f"d_loss={self.history['d_loss'][-1]:.4f}  "
-                    f"g_loss={self.history['g_loss'][-1]:.4f}"
+                logger.info(
+                    "[epoch %4d/%d] d_loss=%.4f  g_loss=%.4f  (%.2fs/epoch)",
+                    epoch + 1, cfg.n_epochs,
+                    self.history["d_loss"][-1], self.history["g_loss"][-1],
+                    epoch_secs,
                 )
+        logger.info("fit(): training finished in %.1fs", time.perf_counter() - train_start)
         return self
 
     @torch.no_grad()
@@ -184,10 +207,12 @@ class QuantGAN:
             Array of shape (n_paths, horizon) with synthetic log-returns
             (already inverse-Gaussianized, i.e. in the original return scale).
         """
+        logger.info("generate(): sampling %d paths of length %d on %s", n_paths, horizon, self.device)
         self.generator.eval()
         noise = self.generator.sample_noise(n_paths, horizon, self.device)
         gaussianized_fake = self.generator(noise).squeeze(-1).cpu().numpy()  # (n_paths, horizon)
         self.generator.train()
+        logger.info("generate(): forward pass done, inverting Gaussianization")
 
         real_scale = np.stack(
             [self.gaussianizer.inverse_transform(gaussianized_fake[i]) for i in range(n_paths)]
@@ -196,6 +221,7 @@ class QuantGAN:
 
     def plot_training_history(self) -> None:
         """Plot the discriminator/generator loss curves over training."""
+        logger.info("plot_training_history(): rendering figure (plt.show() may block if a GUI backend is active)")
         fig, ax = plt.subplots(figsize=(10, 4))
         ax.plot(self.history["d_loss"], label="Discriminator (critic) loss")
         ax.plot(self.history["g_loss"], label="Generator loss")
@@ -205,3 +231,4 @@ class QuantGAN:
         ax.legend()
         plt.tight_layout()
         plt.show()
+        logger.info("plot_training_history(): done")

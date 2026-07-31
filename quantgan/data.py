@@ -1,10 +1,13 @@
 """Loading real price series and computing log-returns."""
 
+import logging
 from typing import Optional
 
 import numpy as np
 import pandas as pd
 import yfinance as yf
+
+logger = logging.getLogger(__name__)
 
 
 def load_prices(
@@ -30,6 +33,10 @@ def load_prices(
     Raises:
         ValueError: If yfinance returns no data for the given ticker.
     """
+    logger.info(
+        "load_prices(): downloading ticker=%s start=%s end=%s period=%s from yfinance...",
+        ticker, start, end, period,
+    )
     if start is not None or end is not None:
         df = yf.download(ticker, start=start, end=end, progress=False, auto_adjust=False)
     else:
@@ -44,6 +51,10 @@ def load_prices(
     prices = df[price_col].dropna()
     prices.name = "price"
     prices.index.name = "date"
+    logger.info(
+        "load_prices(): got %d rows for %s (%s -> %s)",
+        len(prices), ticker, prices.index[0].date(), prices.index[-1].date(),
+    )
     return prices
 
 
@@ -58,4 +69,5 @@ def compute_log_returns(prices: pd.Series) -> pd.Series:
     """
     log_ret = np.log(prices / prices.shift(1)).dropna()
     log_ret.name = "log_return"
+    logger.info("compute_log_returns(): computed %d log-returns", len(log_ret))
     return log_ret
