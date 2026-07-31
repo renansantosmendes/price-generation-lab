@@ -1,0 +1,10 @@
+--extra-index-url https://download.pytorch.org/whl/cu121
+
+numpy
+pandas
+scipy
+statsmodels
+matplotlib
+torch
+yfinance
+arch
